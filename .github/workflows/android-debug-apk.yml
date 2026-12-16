@@ -9,7 +9,7 @@ on:
         description: HTTPS or device-reachable URL for the NEMOTEX API
         required: false
         type: string
-        default: http://10.0.2.2:3000
+        default: https://api.nemotex.invalid
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      NEMOTEX_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.NEMOTEX_API_BASE_URL || 'http://10.0.2.2:3000' }}
+      NEMOTEX_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.NEMOTEX_API_BASE_URL || 'https://api.nemotex.invalid' }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4

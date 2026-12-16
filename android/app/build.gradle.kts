@@ -9,7 +9,7 @@ android {
     compileSdk = 35
 
     val apiBaseUrl = providers.gradleProperty("nemotexApiBaseUrl")
-        .orElse("http://10.0.2.2:3000")
+        .orElse("https://api.nemotex.invalid")
         .get()
 
     defaultConfig {

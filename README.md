@@ -57,15 +57,19 @@ conversation membership before acknowledging the subscription and emits
 On reconnection, clients should fetch `GET /conversations/:id/messages?after=<lastMessageId>`
 and deduplicate by message ID.
 
-The Android emulator uses `http://10.0.2.2:3000` by default. Override it with
-`-PnemotexApiBaseUrl=https://your-api-host`. Cleartext HTTP is enabled only in
-the Android debug manifest. The local offline outbox is app-private but not
-encrypted; do not use it for sensitive production conversations.
+The Android API URL is configurable with
+`-PnemotexApiBaseUrl=https://your-api-host`. Until a backend is deployed, the
+build uses the reserved `https://api.nemotex.invalid` placeholder, which is not
+a production endpoint. For Android emulator testing, explicitly set
+`http://10.0.2.2:3000`; cleartext HTTP is enabled only in the debug manifest.
+The local offline outbox is app-private but not encrypted; do not use it for
+sensitive production conversations.
 
 ### Cloud Android build
 
 The `Android debug APK` GitHub Actions workflow builds with JDK 17, Android
 SDK Platform 35 and Build Tools 35.0.0, then uploads `nemotex-debug-apk` for
 seven days. Run it with `workflow_dispatch` and set `api_base_url` to a
-phone-reachable backend URL; `10.0.2.2` only works from the Android emulator.
+phone-reachable backend URL after deployment. The default placeholder is only
+for compile checks; `10.0.2.2` only works from the Android emulator.
 The workflow becomes available after this source tree is pushed to GitHub.
