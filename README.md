@@ -1,0 +1,71 @@
+# NEMOTEX
+
+NEMOTEX is an Android-first, privacy-conscious messaging and social platform.
+
+## Current milestone
+
+The backend now supports account registration/login, bearer-token authentication,
+conversation creation, paginated message history, idempotent message retries,
+per-conversation WebSocket delivery, reconnect catch-up, and per-user Offline AI
+settings and conversation permissions. The Android app includes a basic sign-in,
+conversation and realtime chat flow. This is an early development backend, not
+a production messaging deployment.
+
+## Structure
+
+- `backend/` — modular NestJS API foundation
+- `android/` — Android Jetpack Compose application foundation
+- `docs/` — product and implementation records
+
+## Run the backend
+
+Requires Node.js 22.5 or newer (for the built-in SQLite driver).
+
+```bash
+npm install
+npm run backend:dev
+```
+
+The API uses a local SQLite database at `backend/data/nemotex.sqlite` by default.
+Set `DATABASE_PATH` to change it, and set `JWT_SECRET` to a random secret of at
+least 32 characters for stable access tokens. Configure allowed browser origins
+with comma-separated `CORS_ORIGINS`.
+
+### Initial API
+
+- `POST /auth/register` and `POST /auth/login`
+- `GET /users/me`
+- `GET/POST /conversations`
+- `GET/POST /conversations/:id/messages` (`before` and `after` accept message ID cursors)
+- `POST /offline-ai/settings`
+- `POST /offline-ai/conversations/:id`
+- `POST /offline-ai/decide`
+
+Authenticated routes require `Authorization: Bearer <accessToken>`. Offline AI
+is disabled by default; both a user-level mode and explicit conversation
+permission are required to evaluate an incoming message. The endpoint only
+returns a safe decision; autonomous AI delivery, end-to-end encryption, media,
+push notifications, rate limiting, and PostgreSQL are not implemented yet.
+
+### Realtime protocol
+
+Connect to `/realtime` using WebSocket. The first client event must be
+`{"type":"authenticate","accessToken":"..."}`. After receiving `authenticated`,
+send `{"type":"subscribe","conversationId":"..."}`. The server verifies
+conversation membership before acknowledging the subscription and emits
+`{"type":"message.created","message":{...}}` for newly persisted messages.
+On reconnection, clients should fetch `GET /conversations/:id/messages?after=<lastMessageId>`
+and deduplicate by message ID.
+
+The Android emulator uses `http://10.0.2.2:3000` by default. Override it with
+`-PnemotexApiBaseUrl=https://your-api-host`. Cleartext HTTP is enabled only in
+the Android debug manifest. The local offline outbox is app-private but not
+encrypted; do not use it for sensitive production conversations.
+
+### Cloud Android build
+
+The `Android debug APK` GitHub Actions workflow builds with JDK 17, Android
+SDK Platform 35 and Build Tools 35.0.0, then uploads `nemotex-debug-apk` for
+seven days. Run it with `workflow_dispatch` and set `api_base_url` to a
+phone-reachable backend URL; `10.0.2.2` only works from the Android emulator.
+The workflow becomes available after this source tree is pushed to GitHub.

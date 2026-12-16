@@ -1,0 +1,148 @@
+import {
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { randomBytes, scrypt, timingSafeEqual, randomUUID } from 'node:crypto';
+import { DatabaseService } from '../database/database.service';
+import { isRecord } from '../common/request-validation';
+import { createAccessToken } from './token';
+
+export interface PublicUser {
+  id: string;
+  email: string;
+  displayName: string;
+  createdAt: string;
+}
+
+interface UserRow {
+  id: string;
+  email: string;
+  display_name: string;
+  password_hash: string;
+  created_at: string;
+}
+
+function toPublicUser(user: UserRow): PublicUser {
+  return {
+    id: user.id,
+    email: user.email,
+    displayName: user.display_name,
+    createdAt: user.created_at,
+  };
+}
+
+function derivePassword(password: string, salt: Buffer, length: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, length, (error, key) => {
+      if (error) {
+        reject(error);
+      } else {
+        resolve(key);
+      }
+    });
+  });
+}
+
+async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const hash = await derivePassword(password, salt, 64);
+  return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+
+async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const [algorithm, saltHex, hashHex] = stored.split('$');
+  if (algorithm !== 'scrypt' || !saltHex || !hashHex) {
+    return false;
+  }
+  const expected = Buffer.from(hashHex, 'hex');
+  const actual = await derivePassword(password, Buffer.from(saltHex, 'hex'), expected.length);
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+@Injectable()
+export class AuthService {
+  constructor(private readonly database: DatabaseService) {}
+
+  async register(input: unknown) {
+    if (!isRecord(input)) {
+      throw new UnprocessableEntityException('Email, display name and password are required.');
+    }
+    if (
+      typeof input.email !== 'string' ||
+      typeof input.displayName !== 'string' ||
+      typeof input.password !== 'string'
+    ) {
+      throw new UnprocessableEntityException('Email, display name and password are required.');
+    }
+
+    const email = input.email.trim().toLowerCase();
+    const displayName = input.displayName.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      throw new UnprocessableEntityException('Enter a valid email address.');
+    }
+    if (displayName.length < 1 || displayName.length > 40) {
+      throw new UnprocessableEntityException('Display name must be between 1 and 40 characters.');
+    }
+    if (input.password.length < 10 || input.password.length > 128) {
+      throw new UnprocessableEntityException('Password must be between 10 and 128 characters.');
+    }
+
+    const user: UserRow = {
+      id: randomUUID(),
+      email,
+      display_name: displayName,
+      password_hash: await hashPassword(input.password),
+      created_at: new Date().toISOString(),
+    };
+
+    try {
+      this.database.db
+        .prepare(
+          'INSERT INTO users (id, email, display_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)',
+        )
+        .run(user.id, user.email, user.display_name, user.password_hash, user.created_at);
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('UNIQUE constraint failed: users.email')) {
+        throw new ConflictException('An account with this email already exists.');
+      }
+      throw error;
+    }
+
+    return { user: toPublicUser(user), accessToken: createAccessToken(user.id) };
+  }
+
+  async login(input: unknown) {
+    if (!isRecord(input)) {
+      throw new UnauthorizedException('Invalid email or password.');
+    }
+    if (
+      typeof input.email !== 'string' ||
+      input.email.length > 254 ||
+      typeof input.password !== 'string' ||
+      input.password.length < 1 ||
+      input.password.length > 128
+    ) {
+      throw new UnauthorizedException('Invalid email or password.');
+    }
+    const user = this.database.db
+      .prepare('SELECT id, email, display_name, password_hash, created_at FROM users WHERE email = ?')
+      .get(input.email.trim().toLowerCase()) as UserRow | undefined;
+
+    if (!user || !(await verifyPassword(input.password, user.password_hash))) {
+      throw new UnauthorizedException('Invalid email or password.');
+    }
+    return { user: toPublicUser(user), accessToken: createAccessToken(user.id) };
+  }
+
+  getPublicUser(userId: string): PublicUser {
+    const user = this.database.db
+      .prepare('SELECT id, email, display_name, password_hash, created_at FROM users WHERE id = ?')
+      .get(userId) as UserRow | undefined;
+    if (!user) {
+      throw new UnauthorizedException('Account no longer exists.');
+    }
+    return toPublicUser(user);
+  }
+}
