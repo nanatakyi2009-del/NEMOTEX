@@ -98,13 +98,22 @@ export class AuthService {
     };
 
     try {
-      this.database.db
-        .prepare(
-          'INSERT INTO users (id, email, display_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)',
-        )
-        .run(user.id, user.email, user.display_name, user.password_hash, user.created_at);
+      await this.database.run(
+        'INSERT INTO users (id, email, display_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)',
+        user.id,
+        user.email,
+        user.display_name,
+        user.password_hash,
+        user.created_at,
+      );
     } catch (error) {
-      if (error instanceof Error && error.message.includes('UNIQUE constraint failed: users.email')) {
+      if (
+        (typeof error === 'object' &&
+          error !== null &&
+          'code' in error &&
+          error.code === '23505') ||
+        (error instanceof Error && error.message.includes('UNIQUE constraint failed: users.email'))
+      ) {
         throw new ConflictException('An account with this email already exists.');
       }
       throw error;
@@ -126,9 +135,10 @@ export class AuthService {
     ) {
       throw new UnauthorizedException('Invalid email or password.');
     }
-    const user = this.database.db
-      .prepare('SELECT id, email, display_name, password_hash, created_at FROM users WHERE email = ?')
-      .get(input.email.trim().toLowerCase()) as UserRow | undefined;
+    const user = await this.database.get<UserRow>(
+      'SELECT id, email, display_name, password_hash, created_at FROM users WHERE email = ?',
+      input.email.trim().toLowerCase(),
+    );
 
     if (!user || !(await verifyPassword(input.password, user.password_hash))) {
       throw new UnauthorizedException('Invalid email or password.');
@@ -136,10 +146,11 @@ export class AuthService {
     return { user: toPublicUser(user), accessToken: createAccessToken(user.id) };
   }
 
-  getPublicUser(userId: string): PublicUser {
-    const user = this.database.db
-      .prepare('SELECT id, email, display_name, password_hash, created_at FROM users WHERE id = ?')
-      .get(userId) as UserRow | undefined;
+  async getPublicUser(userId: string): Promise<PublicUser> {
+    const user = await this.database.get<UserRow>(
+      'SELECT id, email, display_name, password_hash, created_at FROM users WHERE id = ?',
+      userId,
+    );
     if (!user) {
       throw new UnauthorizedException('Account no longer exists.');
     }

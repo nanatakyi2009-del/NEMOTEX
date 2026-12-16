@@ -36,7 +36,7 @@ test('registration hashes passwords, returns a verifiable token, and prevents du
       ConflictException,
     );
   } finally {
-    database.onModuleDestroy();
+    await database.onModuleDestroy();
   }
 });
 
@@ -58,38 +58,55 @@ test('messages are restricted to members and client retries are idempotent', asy
       displayName: 'Mallory',
       password: 'yet-another-long-password',
     })).user;
-    const conversation = conversations.create(alice.id, { memberIds: [bob.id] });
-    const first = conversations.sendMessage(alice.id, conversation.id, {
+    const conversation = await conversations.create(alice.id, { memberIds: [bob.id] });
+    const first = await conversations.sendMessage(alice.id, conversation.id, {
       body: 'Hello Bob',
       clientMessageId: 'offline-queue-1',
     });
-    const retry = conversations.sendMessage(alice.id, conversation.id, {
+    const retry = await conversations.sendMessage(alice.id, conversation.id, {
       body: 'Hello Bob',
       clientMessageId: 'offline-queue-1',
     });
-    conversations.sendMessage(bob.id, conversation.id, { body: 'Hi Alice' });
+    await conversations.sendMessage(bob.id, conversation.id, { body: 'Hi Alice' });
 
     assert.equal(retry.id, first.id);
-    const caughtUp = conversations.listMessages(bob.id, conversation.id, undefined, first.id, '100');
-    const latestPage = conversations.listMessages(bob.id, conversation.id, undefined, undefined, '1');
-    const olderPage = conversations.listMessages(bob.id, conversation.id, latestPage[0].id, undefined, '1');
+    const caughtUp = await conversations.listMessages(
+      bob.id,
+      conversation.id,
+      undefined,
+      first.id,
+      '100',
+    );
+    const latestPage = await conversations.listMessages(
+      bob.id,
+      conversation.id,
+      undefined,
+      undefined,
+      '1',
+    );
+    const olderPage = await conversations.listMessages(
+      bob.id,
+      conversation.id,
+      latestPage[0].id,
+      undefined,
+      '1',
+    );
     assert.equal(caughtUp.length, 1);
     assert.equal(caughtUp[0].body, 'Hi Alice');
     assert.equal(latestPage.length, 1);
     assert.equal(olderPage.length, 1);
     assert.notEqual(latestPage[0].id, olderPage[0].id);
-    assert.throws(
-      () => conversations.listMessages(mallory.id, conversation.id),
+    await assert.rejects(
+      conversations.listMessages(mallory.id, conversation.id, undefined, undefined, undefined),
       NotFoundException,
     );
-    assert.throws(
-      () =>
-        conversations.sendMessage(alice.id, conversation.id, {
+    await assert.rejects(
+      conversations.sendMessage(alice.id, conversation.id, {
           body: 'Different message',
           clientMessageId: 'offline-queue-1',
         }),
     );
   } finally {
-    database.onModuleDestroy();
+    await database.onModuleDestroy();
   }
 });

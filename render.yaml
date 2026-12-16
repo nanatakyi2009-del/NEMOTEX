@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: nemotex-api
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm ci && npm run backend:build
+    startCommand: npm run start --workspace backend
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: 22.16.0
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true

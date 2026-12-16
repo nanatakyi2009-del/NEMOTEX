@@ -75,7 +75,7 @@ export class RealtimeGateway implements OnModuleDestroy {
     }, 5000);
     authTimer.unref();
 
-    socket.on('message', (raw: RawData) => {
+    socket.on('message', async (raw: RawData) => {
       let payload: unknown;
       try {
         payload = JSON.parse(raw.toString());
@@ -93,9 +93,19 @@ export class RealtimeGateway implements OnModuleDestroy {
           socket.close(1008, 'Authentication required');
           return;
         }
+        let identity: ReturnType<typeof verifyAccessTokenDetails>;
         try {
-          const identity = verifyAccessTokenDetails(payload.accessToken);
-          const exists = this.database.db.prepare('SELECT 1 FROM users WHERE id = ?').get(identity.userId);
+          identity = verifyAccessTokenDetails(payload.accessToken);
+        } catch {
+          this.realtime.send(socket, { type: 'error', code: 'unauthorized' });
+          socket.close(1008, 'Authentication failed');
+          return;
+        }
+        try {
+          const exists = await this.database.get(
+            'SELECT 1 AS user_exists FROM users WHERE id = ?',
+            identity.userId,
+          );
           if (!exists) {
             socket.close(1008, 'Authentication failed');
             return;
@@ -108,9 +118,9 @@ export class RealtimeGateway implements OnModuleDestroy {
           );
           expiryTimer.unref();
           this.realtime.send(socket, { type: 'authenticated', userId });
-        } catch {
-          this.realtime.send(socket, { type: 'error', code: 'unauthorized' });
-          socket.close(1008, 'Authentication failed');
+        } catch (error) {
+          this.logger.error('WebSocket authentication database lookup failed.', error);
+          socket.close(1011, 'Authentication unavailable');
         }
         return;
       }
@@ -121,9 +131,18 @@ export class RealtimeGateway implements OnModuleDestroy {
           this.realtime.send(socket, { type: 'error', code: 'subscription_limit' });
           return;
         }
-        const membership = this.database.db
-          .prepare('SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?')
-          .get(payload.conversationId, userId);
+        let membership: Record<string, unknown> | undefined;
+        try {
+          membership = await this.database.get(
+            'SELECT 1 AS member FROM conversation_members WHERE conversation_id = ? AND user_id = ?',
+            payload.conversationId,
+            userId,
+          );
+        } catch (error) {
+          this.logger.error('WebSocket subscription authorization failed.', error);
+          this.realtime.send(socket, { type: 'error', code: 'temporarily_unavailable' });
+          return;
+        }
         if (!membership) {
           this.realtime.send(socket, {
             type: 'error',

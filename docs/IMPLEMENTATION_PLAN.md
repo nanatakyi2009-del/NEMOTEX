@@ -8,17 +8,18 @@
 - Add conversations, message history, membership authorization and retry-safe IDs.
 - Add per-user Offline AI settings and conversation permissions.
 
-## Milestone 2 — Realtime messaging (implemented locally; Android build pending)
+## Milestone 2 — Realtime messaging (implemented; emulator testing pending)
 
 - Add authenticated WebSocket connections and per-conversation subscriptions.
 - Persist messages before broadcasting to subscribed members.
 - Add message-ID catch-up cursors and an Android local retry outbox.
 - Connect Android sign-in, conversation list and chat screen to the API.
-- Validate Android compilation and emulator behavior when the Android SDK is available.
+- Cloud-build the Android APK; verify two-account emulator and offline/reconnect behavior.
 
-## Milestone 3 — Production messaging and privacy
+## Milestone 3 — Hosted backend and privacy
 
-- Move local SQLite persistence to the selected production database.
+- Deploy the API on Render and connect a persistent Neon PostgreSQL database.
+- Set the Android build's API URL to the deployed HTTPS endpoint.
 - Define and implement end-to-end encryption before handling real private chats.
 - Protect the Android outbox and backend data at rest.
 - Add rate limits, deployment secrets, TLS and operational monitoring.

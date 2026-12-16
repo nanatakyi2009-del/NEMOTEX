@@ -19,7 +19,7 @@ a production messaging deployment.
 
 ## Run the backend
 
-Requires Node.js 22.5 or newer (for the built-in SQLite driver).
+Requires Node.js 22.5 through 22.x (for the built-in SQLite driver).
 
 ```bash
 npm install
@@ -30,6 +30,29 @@ The API uses a local SQLite database at `backend/data/nemotex.sqlite` by default
 Set `DATABASE_PATH` to change it, and set `JWT_SECRET` to a random secret of at
 least 32 characters for stable access tokens. Configure allowed browser origins
 with comma-separated `CORS_ORIGINS`.
+
+### Deploy free backend (Render + Neon)
+
+The backend uses PostgreSQL automatically when `DATABASE_URL` is set; otherwise
+local development and tests continue to use SQLite. For a first free deployment:
+
+1. Create a Neon project and database. Choose a region near the Render service
+   and copy the pooled connection string (the URL is a secret).
+2. In Render, create a **Blueprint** from this repository and select
+   `render.yaml`. The blueprint creates the free `nemotex-api` web service.
+3. Paste the Neon connection string into Render's `DATABASE_URL` prompt. Render
+   generates `JWT_SECRET` for the service.
+4. Wait for the Render deploy to finish and verify `https://<service>.onrender.com/`
+   returns the NEMOTEX health response.
+5. In GitHub Actions, run **Android debug APK** and set `api_base_url` to that
+   HTTPS URL. Download the new `nemotex-debug-apk` artifact.
+
+Render's free web service may sleep when idle and cold-start on the next request.
+Neon owns persistent database storage; do not put production data in Render's
+local filesystem. Protect the Neon connection string and generated JWT secret.
+The deployment is an early test environment, not yet suitable for sensitive
+private conversations: end-to-end encryption and production operational
+controls are not implemented.
 
 ### Initial API
 
@@ -45,7 +68,8 @@ Authenticated routes require `Authorization: Bearer <accessToken>`. Offline AI
 is disabled by default; both a user-level mode and explicit conversation
 permission are required to evaluate an incoming message. The endpoint only
 returns a safe decision; autonomous AI delivery, end-to-end encryption, media,
-push notifications, rate limiting, and PostgreSQL are not implemented yet.
+and push notifications are not implemented yet. PostgreSQL is used when
+`DATABASE_URL` is configured; SQLite remains the local default.
 
 ### Realtime protocol
 
@@ -72,4 +96,4 @@ SDK Platform 35 and Build Tools 35.0.0, then uploads `nemotex-debug-apk` for
 seven days. Run it with `workflow_dispatch` and set `api_base_url` to a
 phone-reachable backend URL after deployment. The default placeholder is only
 for compile checks; `10.0.2.2` only works from the Android emulator.
-The workflow becomes available after this source tree is pushed to GitHub.
+The workflow is available in this repository's Actions tab.
