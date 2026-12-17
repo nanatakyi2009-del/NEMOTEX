@@ -10,12 +10,20 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URLEncoder
 
 data class AuthSession(
     val userId: String,
     val email: String,
     val displayName: String,
+    val username: String?,
     val accessToken: String
+)
+
+data class DirectoryUser(
+    val id: String,
+    val username: String,
+    val displayName: String
 )
 
 data class ConversationSummary(
@@ -39,6 +47,7 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL) {
 
     fun register(
         email: String,
+        username: String,
         displayName: String,
         password: String,
         callback: (Result<AuthSession>) -> Unit
@@ -48,6 +57,7 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL) {
             "/auth/register",
             JSONObject()
                 .put("email", email)
+                .put("username", username)
                 .put("displayName", displayName)
                 .put("password", password),
             parse = { response ->
@@ -57,6 +67,7 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL) {
                     userId = user.getString("id"),
                     email = user.getString("email"),
                     displayName = user.getString("displayName"),
+                    username = user.optString("username").takeUnless { user.isNull("username") },
                     accessToken = json.getString("accessToken")
                 )
             },
@@ -76,9 +87,37 @@ class ApiClient(private val baseUrl: String = BuildConfig.API_BASE_URL) {
                     userId = user.getString("id"),
                     email = user.getString("email"),
                     displayName = user.getString("displayName"),
+                    username = user.optString("username").takeUnless { user.isNull("username") },
                     accessToken = json.getString("accessToken")
                 )
             },
+            callback = callback
+        )
+    }
+
+    fun findUserByUsername(
+        token: String,
+        username: String,
+        callback: (Result<DirectoryUser>) -> Unit
+    ) {
+        val encodedUsername = URLEncoder.encode(username.trim().removePrefix("@"), "UTF-8")
+        request("GET", "/users/lookup?username=$encodedUsername", token = token, parse = { response ->
+            val user = JSONObject(response)
+            DirectoryUser(
+                id = user.getString("id"),
+                username = user.getString("username"),
+                displayName = user.getString("displayName")
+            )
+        }, callback = callback)
+    }
+
+    fun setUsername(token: String, username: String, callback: (Result<String>) -> Unit) {
+        request(
+            "PUT",
+            "/users/username",
+            JSONObject().put("username", username),
+            token = token,
+            parse = { response -> JSONObject(response).getString("username") },
             callback = callback
         )
     }

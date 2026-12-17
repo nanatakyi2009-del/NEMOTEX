@@ -61,6 +61,7 @@ const schema = `
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
+    username TEXT,
     display_name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     created_at TEXT NOT NULL
@@ -139,6 +140,11 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy, DatabaseE
     this.sqlite = new DatabaseSync(databasePath);
     this.sqlite.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
     this.sqlite.exec(schema);
+    const userColumns = this.sqlite.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+    if (!userColumns.some((column) => column.name === 'username')) {
+      this.sqlite.exec('ALTER TABLE users ADD COLUMN username TEXT;');
+    }
+    this.sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_username_unique ON users(username);');
     this.ready = Promise.resolve();
   }
 
@@ -210,5 +216,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy, DatabaseE
 
   private async initializePostgres() {
     await this.pool!.query(schema);
+    await this.pool!.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT');
+    await this.pool!.query('CREATE UNIQUE INDEX IF NOT EXISTS users_username_unique ON users(username)');
   }
 }

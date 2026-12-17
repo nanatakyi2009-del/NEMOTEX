@@ -4,12 +4,13 @@ NEMOTEX is an Android-first, privacy-conscious messaging and social platform.
 
 ## Current milestone
 
-The backend now supports account registration/login, bearer-token authentication,
-conversation creation, paginated message history, idempotent message retries,
-per-conversation WebSocket delivery, reconnect catch-up, and per-user Offline AI
-settings and conversation permissions. The Android app includes a basic sign-in,
-conversation and realtime chat flow. This is an early development backend, not
-a production messaging deployment.
+The backend now supports account registration/login, unique usernames,
+bearer-token authentication, conversation creation, paginated message history,
+idempotent message retries, per-conversation WebSocket delivery, reconnect
+catch-up, and per-user Offline AI settings and conversation permissions. The
+Android app includes sign-in, username discovery, conversation and realtime
+chat flows. This is an early development backend, not a production messaging
+deployment.
 
 ## Structure
 
@@ -56,8 +57,10 @@ controls are not implemented.
 
 ### Initial API
 
-- `POST /auth/register` and `POST /auth/login`
-- `GET /users/me`
+- `POST /auth/register` requires a unique username (3-20 lowercase letters,
+  numbers or underscores; starts with a letter); matching is case-insensitive.
+- `POST /auth/login`
+- `GET /users/me`, `GET /users/lookup?username=...`, `PUT /users/username`
 - `GET/POST /conversations`
 - `GET/POST /conversations/:id/messages` (`before` and `after` accept message ID cursors)
 - `POST /offline-ai/settings`
@@ -68,7 +71,8 @@ Authenticated routes require `Authorization: Bearer <accessToken>`. Offline AI
 is disabled by default; both a user-level mode and explicit conversation
 permission are required to evaluate an incoming message. The endpoint only
 returns a safe decision; autonomous AI delivery, end-to-end encryption, media,
-and push notifications are not implemented yet. PostgreSQL is used when
+and background push notifications are not implemented yet. Existing accounts
+are prompted to choose a username after their next sign-in. PostgreSQL is used when
 `DATABASE_URL` is configured; SQLite remains the local default.
 
 ### Realtime protocol

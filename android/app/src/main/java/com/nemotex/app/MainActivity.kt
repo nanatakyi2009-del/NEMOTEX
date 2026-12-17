@@ -76,9 +76,10 @@ private fun NemotexApp() {
     var listError by remember { mutableStateOf<String?>(null) }
     val currentAccessToken by rememberUpdatedState(session?.accessToken)
 
-    LaunchedEffect(session?.accessToken, activeConversation?.id, refreshConversations) {
+    LaunchedEffect(session?.accessToken, session?.username, activeConversation?.id, refreshConversations) {
         loadingConversations = false
         val accessToken = session?.accessToken ?: return@LaunchedEffect
+        if (session?.username == null) return@LaunchedEffect
         if (activeConversation != null) return@LaunchedEffect
         while (true) {
             if (!loadingConversations) {
@@ -112,6 +113,14 @@ private fun NemotexApp() {
 
     when {
         session == null -> SignInScreen(api, mainHandler) { session = it }
+        session!!.username == null -> UsernameSetupScreen(
+            api = api,
+            mainHandler = mainHandler,
+            session = session!!,
+            onUsernameSet = { username ->
+                session = session!!.copy(username = username)
+            }
+        )
         activeConversation != null -> ConversationScreen(
             api = api,
             mainHandler = mainHandler,
@@ -128,17 +137,26 @@ private fun NemotexApp() {
             error = listError,
             onRefresh = { refreshConversations += 1 },
             onOpen = { activeConversation = it },
-            onCreate = { memberId ->
-                api.createConversation(session!!.accessToken, memberId) { result ->
+            onCreate = { username ->
+                val token = session!!.accessToken
+                api.findUserByUsername(token, username) { lookup ->
                     mainHandler.post {
-                        result.onSuccess {
-                            activeConversation = it
-                            locallyCreatedConversationIds += it.id
-                            observedConversationIds = observedConversationIds.orEmpty() + it.id
-                            refreshConversations += 1
-                            listError = null
+                        lookup.onSuccess { user ->
+                            api.createConversation(token, user.id) { result ->
+                                mainHandler.post {
+                                    result.onSuccess {
+                                        activeConversation = it
+                                        locallyCreatedConversationIds += it.id
+                                        observedConversationIds = observedConversationIds.orEmpty() + it.id
+                                        refreshConversations += 1
+                                        listError = null
+                                    }.onFailure {
+                                        listError = it.message ?: "Could not create conversation."
+                                    }
+                                }
+                            }
                         }.onFailure {
-                            listError = it.message ?: "Could not create conversation."
+                            listError = it.message ?: "Could not find that username."
                         }
                     }
                 }
@@ -183,6 +201,7 @@ private fun SignInScreen(
     onSignedIn: (AuthSession) -> Unit
 ) {
     var email by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var registering by remember { mutableStateOf(true) }
@@ -210,6 +229,15 @@ private fun SignInScreen(
                 value = displayName,
                 onValueChange = { displayName = it },
                 label = { Text("Display name") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = { Text("Username") },
+                supportingText = { Text("3-20 characters; letters, numbers or underscores.") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
@@ -253,7 +281,7 @@ private fun SignInScreen(
                     }
                 }
                 if (registering) {
-                    api.register(email.trim(), displayName.trim(), password, callback)
+                    api.register(email.trim(), username.trim(), displayName.trim(), password, callback)
                 } else {
                     api.login(email.trim(), password, callback)
                 }
@@ -267,6 +295,61 @@ private fun SignInScreen(
             error = null
         }) {
             Text(if (registering) "Already have an account? Sign in" else "New to NEMOTEX? Create account")
+        }
+    }
+}
+
+@Composable
+private fun UsernameSetupScreen(
+    api: ApiClient,
+    mainHandler: Handler,
+    session: AuthSession,
+    onUsernameSet: (String) -> Unit
+) {
+    var username by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0B12))
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("Choose your username", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text("This is how friends can find you. Use 3-20 letters, numbers or underscores; start with a letter.", color = Color(0xFFBFC1D1))
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = username,
+            onValueChange = { username = it },
+            label = { Text("Username") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        error?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, color = Color(0xFFFF9C9C))
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy,
+            onClick = {
+                busy = true
+                error = null
+                api.setUsername(session.accessToken, username.trim()) { result ->
+                    mainHandler.post {
+                        busy = false
+                        result.onSuccess(onUsernameSet).onFailure {
+                            error = it.message ?: "Could not set username."
+                        }
+                    }
+                }
+            }
+        ) {
+            if (busy) CircularProgressIndicator() else Text("Set username")
         }
     }
 }
@@ -297,12 +380,11 @@ private fun ConversationListScreen(
             TextButton(onClick = onRefresh) { Text("Refresh") }
             TextButton(onClick = onSignOut) { Text("Sign out") }
         }
-        Text("Signed in as ${session.displayName}", color = Color(0xFFBFC1D1))
-        Text("Your user ID: ${session.userId}", color = Color(0xFF777991), fontSize = 12.sp)
+        Text("Signed in as ${session.displayName} (@${session.username})", color = Color(0xFFBFC1D1))
         OutlinedTextField(
             value = memberId,
             onValueChange = { memberId = it },
-            label = { Text("Start chat with user ID") },
+            label = { Text("Start chat with username") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
@@ -311,7 +393,7 @@ private fun ConversationListScreen(
             enabled = memberId.isNotBlank(),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Start conversation")
+            Text("Find username and start chat")
         }
         error?.let { Text(it, color = Color(0xFFFF9C9C)) }
         if (conversations.isEmpty()) {
