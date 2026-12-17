@@ -522,6 +522,10 @@ private fun ConversationScreen(
             onReady = ::synchronize,
             onStatus = { status = it }
         )
+        while (true) {
+            delay(5_000)
+            synchronize()
+        }
     }
     DisposableEffect(realtime) {
         onDispose { realtime.close() }
