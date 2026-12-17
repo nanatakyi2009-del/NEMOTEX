@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -35,11 +36,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -65,20 +68,45 @@ private fun NemotexApp() {
     var session by remember { mutableStateOf<AuthSession?>(null) }
     var activeConversation by remember { mutableStateOf<ConversationSummary?>(null) }
     var conversations by remember { mutableStateOf<List<ConversationSummary>>(emptyList()) }
+    var incomingConversation by remember(session?.userId) { mutableStateOf<ConversationSummary?>(null) }
+    var observedConversationIds by remember(session?.userId) { mutableStateOf<Set<String>?>(null) }
+    var locallyCreatedConversationIds by remember(session?.userId) { mutableStateOf<Set<String>>(emptySet()) }
+    var loadingConversations by remember { mutableStateOf(false) }
     var refreshConversations by remember { mutableIntStateOf(0) }
     var listError by remember { mutableStateOf<String?>(null) }
+    val currentAccessToken by rememberUpdatedState(session?.accessToken)
 
-    LaunchedEffect(session?.accessToken, refreshConversations) {
+    LaunchedEffect(session?.accessToken, activeConversation?.id, refreshConversations) {
+        loadingConversations = false
         val accessToken = session?.accessToken ?: return@LaunchedEffect
-        api.listConversations(accessToken) { result ->
-            mainHandler.post {
-                result.onSuccess {
-                    conversations = it
-                    listError = null
-                }.onFailure {
-                    listError = it.message ?: "Could not load conversations."
+        if (activeConversation != null) return@LaunchedEffect
+        while (true) {
+            if (!loadingConversations) {
+                loadingConversations = true
+                api.listConversations(accessToken) { result ->
+                    mainHandler.post {
+                        if (currentAccessToken != accessToken) return@post
+                        loadingConversations = false
+                        result.onSuccess { updated ->
+                            val previousIds = observedConversationIds
+                            val newConversation = previousIds?.let { knownIds ->
+                                updated.firstOrNull {
+                                    it.id !in knownIds && it.id !in locallyCreatedConversationIds
+                                }
+                            }
+                            if (newConversation != null && incomingConversation == null) {
+                                incomingConversation = newConversation
+                            }
+                            observedConversationIds = updated.mapTo(mutableSetOf()) { it.id }
+                            conversations = updated
+                            listError = null
+                        }.onFailure {
+                            listError = it.message ?: "Could not load conversations."
+                        }
+                    }
                 }
             }
+            delay(5_000)
         }
     }
 
@@ -105,6 +133,8 @@ private fun NemotexApp() {
                     mainHandler.post {
                         result.onSuccess {
                             activeConversation = it
+                            locallyCreatedConversationIds += it.id
+                            observedConversationIds = observedConversationIds.orEmpty() + it.id
                             refreshConversations += 1
                             listError = null
                         }.onFailure {
@@ -117,6 +147,30 @@ private fun NemotexApp() {
                 activeConversation = null
                 conversations = emptyList()
                 session = null
+            }
+        )
+    }
+
+    incomingConversation?.let { incoming ->
+        val otherMember = incoming.memberIds.firstOrNull { it != session?.userId }
+        AlertDialog(
+            onDismissRequest = { incomingConversation = null },
+            title = { Text("New conversation") },
+            text = {
+                Text("A user (${otherMember?.take(8) ?: "NEMOTEX"}) started a conversation with you.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    activeConversation = incoming
+                    incomingConversation = null
+                }) {
+                    Text("Open chat")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { incomingConversation = null }) {
+                    Text("Later")
+                }
             }
         )
     }
