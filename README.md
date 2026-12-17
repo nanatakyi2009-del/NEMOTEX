@@ -9,8 +9,8 @@ bearer-token authentication, conversation creation, paginated message history,
 idempotent message retries, per-conversation WebSocket delivery, reconnect
 catch-up, and per-user Offline AI settings and conversation permissions. The
 Android app includes sign-in, username discovery, conversation and realtime
-chat flows. This is an early development backend, not a production messaging
-deployment.
+chat flows and restores a saved sign-in after the app is closed and reopened.
+This is an early development backend, not a production messaging deployment.
 
 ## Structure
 
@@ -90,8 +90,8 @@ The Android API URL is configurable with
 build uses the reserved `https://api.nemotex.invalid` placeholder, which is not
 a production endpoint. For Android emulator testing, explicitly set
 `http://10.0.2.2:3000`; cleartext HTTP is enabled only in the debug manifest.
-The local offline outbox is app-private but not encrypted; do not use it for
-sensitive production conversations.
+The local offline outbox and saved session are stored in app-private storage
+but are not encrypted; do not use this early build for sensitive conversations.
 
 ### Cloud Android build
 

@@ -64,8 +64,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun NemotexApp() {
     val api = remember { ApiClient() }
+    val context = LocalContext.current
+    val sessionStore = remember(context) { SessionStore(context) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    var session by remember { mutableStateOf<AuthSession?>(null) }
+    var session by remember(sessionStore) { mutableStateOf(sessionStore.load()) }
     var activeConversation by remember { mutableStateOf<ConversationSummary?>(null) }
     var conversations by remember { mutableStateOf<List<ConversationSummary>>(emptyList()) }
     var incomingConversation by remember(session?.userId) { mutableStateOf<ConversationSummary?>(null) }
@@ -112,13 +114,18 @@ private fun NemotexApp() {
     }
 
     when {
-        session == null -> SignInScreen(api, mainHandler) { session = it }
+        session == null -> SignInScreen(api, mainHandler) { signedIn ->
+            sessionStore.save(signedIn)
+            session = signedIn
+        }
         session!!.username == null -> UsernameSetupScreen(
             api = api,
             mainHandler = mainHandler,
             session = session!!,
             onUsernameSet = { username ->
-                session = session!!.copy(username = username)
+                val updatedSession = session!!.copy(username = username)
+                sessionStore.save(updatedSession)
+                session = updatedSession
             }
         )
         activeConversation != null -> ConversationScreen(
@@ -162,9 +169,13 @@ private fun NemotexApp() {
                 }
             },
             onSignOut = {
-                activeConversation = null
-                conversations = emptyList()
-                session = null
+                runCatching { sessionStore.clear() }
+                    .onSuccess {
+                        activeConversation = null
+                        conversations = emptyList()
+                        session = null
+                    }
+                    .onFailure { listError = it.message ?: "Could not clear the saved session." }
             }
         )
     }
@@ -275,7 +286,13 @@ private fun SignInScreen(
                 val callback: (Result<AuthSession>) -> Unit = { result ->
                     mainHandler.post {
                         busy = false
-                        result.onSuccess(onSignedIn).onFailure {
+                        result.onSuccess { signedIn ->
+                            try {
+                                onSignedIn(signedIn)
+                            } catch (failure: Exception) {
+                                error = failure.message ?: "Could not save your session."
+                            }
+                        }.onFailure {
                             error = it.message ?: "Sign in failed."
                         }
                     }
@@ -342,7 +359,13 @@ private fun UsernameSetupScreen(
                 api.setUsername(session.accessToken, username.trim()) { result ->
                     mainHandler.post {
                         busy = false
-                        result.onSuccess(onUsernameSet).onFailure {
+                        result.onSuccess { savedUsername ->
+                            try {
+                                onUsernameSet(savedUsername)
+                            } catch (failure: Exception) {
+                                error = failure.message ?: "Could not save your session."
+                            }
+                        }.onFailure {
                             error = it.message ?: "Could not set username."
                         }
                     }
